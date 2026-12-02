@@ -1,0 +1,155 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+enum Role {
+  public
+  patient
+  counselor
+  admin
+}
+enum RiskLevel {
+  low
+  moderate
+  high_pep_urgent
+}
+enum BookingStatus {
+  scheduled
+  checked_in
+  completed
+  cancelled
+}
+enum ResultStatus {
+  non_reactive
+  reactive
+  inconclusive
+}
+enum AdherenceStatus {
+  compliant
+  warning
+  at_risk
+}
+enum DoseStatus {
+  taken
+  missed
+  late
+}
+model User {
+  id            String @id @default(cuid())
+  alias_name    String
+  email         String @unique
+  phone_number  String?
+  password_hash String
+  role          Role @default(public)
+  created_at    DateTime @default(now())
+  screenings    ScreeningLog[]
+  bookings      VctBooking[]
+  verified      LabResult[]
+  profile       PatientProfile? @relation("PatientUser")
+  assignments   PatientProfile[] @relation("AssignedCounselor")
+  messages      ConsultationMessage[]
+}
+model ScreeningLog {
+  id           String @id @default(cuid())
+  user_id      String?
+  user         User? @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  answers_json String
+  total_score  Int
+  risk_level   RiskLevel
+  created_at   DateTime @default(now())
+}
+model VctSlot {
+  id           String @id @default(cuid())
+  booking_date DateTime
+  time_slot    String
+  quota        Int
+  bookings     VctBooking[]
+  @@unique([booking_date, time_slot])
+}
+model VctBooking {
+  id           String @id @default(cuid())
+  booking_code String @unique
+  user_id      String
+  user         User @relation(fields: [user_id], references: [id])
+  slot_id      String
+  slot         VctSlot @relation(fields: [slot_id], references: [id])
+  booking_date DateTime
+  time_slot    String
+  status       BookingStatus @default(scheduled)
+  created_at   DateTime @default(now())
+  result       LabResult?
+  @@index([slot_id, status])
+  @@index([user_id, booking_date])
+}
+model LabResult {
+  id               String @id @default(cuid())
+  booking_id       String @unique
+  booking          VctBooking @relation(fields: [booking_id], references: [id])
+  verified_by      String
+  verifier         User @relation(fields: [verified_by], references: [id])
+  result_status    ResultStatus
+  clinical_notes   String
+  next_retest_date DateTime?
+  tested_at        DateTime @default(now())
+  confirmed        Boolean @default(false)
+}
+model PatientProfile {
+  id                    String @id @default(cuid())
+  user_id               String @unique
+  user                  User @relation("PatientUser", fields: [user_id], references: [id])
+  counselor_id          String
+  counselor             User @relation("AssignedCounselor", fields: [counselor_id], references: [id])
+  medical_code          String @unique
+  therapy_start_date    DateTime
+  next_refill_date      DateTime
+  adherence_status      AdherenceStatus @default(compliant)
+  discreet_reminder_text String @default("Waktunya suplemen harian Anda")
+  schedules             ArvSchedule[]
+  journal               SideEffectLog[]
+  messages              ConsultationMessage[]
+  @@index([counselor_id])
+}
+model ArvSchedule {
+  id             String @id @default(cuid())
+  patient_id     String
+  patient        PatientProfile @relation(fields: [patient_id], references: [id])
+  regimen_name   String
+  daily_dose_time String
+  is_active      Boolean @default(false)
+  logs           ArvDailyLog[]
+  @@index([patient_id, is_active])
+}
+model ArvDailyLog {
+  id          String @id @default(cuid())
+  schedule_id String
+  schedule    ArvSchedule @relation(fields: [schedule_id], references: [id])
+  log_date    String
+  taken_at    DateTime
+  status      DoseStatus
+  @@unique([schedule_id, log_date])
+}
+model SideEffectLog {
+  id          String @id @default(cuid())
+  patient_id  String
+  patient     PatientProfile @relation(fields: [patient_id], references: [id])
+  mood_score  Int
+  symptoms    String
+  notes       String
+  logged_date DateTime @default(now())
+  @@index([patient_id, logged_date])
+}
+model ConsultationMessage {
+  id           String @id @default(cuid())
+  patient_id   String
+  patient      PatientProfile @relation(fields: [patient_id], references: [id])
+  sender_id    String
+  sender       User @relation(fields: [sender_id], references: [id])
+  message_text String
+  is_read      Boolean @default(false)
+  sent_at      DateTime @default(now())
+  @@index([patient_id, sent_at])
+}
